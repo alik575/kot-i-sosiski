@@ -112,7 +112,21 @@ function step(t){if(!playing||paused||ended||levelDone)return;let dt=Math.min((t
  items=items.filter(i=>i.y<H+40&&!i.caught);particles.forEach(p=>{p.x+=p.vx*dt;p.y+=p.vy*dt;p.vy+=250*dt;p.life-=dt*1.6;});particles=particles.filter(p=>p.life>0);
  if(score>=data.level*100+80){levelComplete();}draw();requestAnimationFrame(step);}
 function startRound(){score=0;lives=3+Math.min(2,data.upgrades.shield);items=[];particles=[];spawn=.5;elapsed=0;roundCoins=0;ended=false;paused=false;levelDone=false;playing=true;firstWin=false;$('overOverlay').classList.add('hidden');$('pauseOverlay').classList.add('hidden');$('levelOverlay').classList.add('hidden');$('pauseBtn').textContent='Ⅱ Пауза';last=performance.now();updateUI();requestAnimationFrame(step);}
-function setPaused(v){if(ended||levelDone)return;paused=v;playing=!v;if(v){pauseAudio();$('pauseOverlay').classList.remove('hidden');}else{$('pauseOverlay').classList.add('hidden');resumeAudio();last=performance.now();requestAnimationFrame(step);}}
+function setPaused(v){
+ if(ended||levelDone||!playing&&!paused)return;
+ paused=!!v;
+ playing=!paused;
+ $('pauseBtn').textContent=paused?'▶ Продолжить':'Ⅱ Пауза';
+ if(paused){
+  pauseAudio();
+  $('pauseOverlay').classList.remove('hidden');
+ }else{
+  $('pauseOverlay').classList.add('hidden');
+  resumeAudio();
+  last=performance.now();
+  requestAnimationFrame(step);
+ }
+}
 async function showFullscreenAd(){if(!sdk?.ads?.fullscreen)return false;try{if(!await sdk.ads.fullscreen.canShow())return false;const wasSound=data.sound;paused=true;playing=false;pauseAudio();const result=await sdk.ads.fullscreen.show();if(wasSound)resumeAudio();if(!ended&&!levelDone){paused=false;playing=true;last=performance.now();requestAnimationFrame(step);}if(!result?.rendered)console.info('Fullscreen не показан:',result?.reason);return !!result?.rendered;}catch(e){console.warn('Fullscreen:',e);if(!ended&&!levelDone){paused=false;playing=true;resumeAudio();last=performance.now();requestAnimationFrame(step);}return false;}}
 async function showRewardedAd(onReward){if(adBusy||!sdk?.ads?.rewarded)return false;adBusy=true;try{if(!await sdk.ads.rewarded.canShow()){adBusy=false;refreshRewardButtons();return false;}const wasPlaying=playing&&!paused&&!ended&&!levelDone;playing=false;paused=true;pauseAudio();const result=await sdk.ads.rewarded.show();if(data.sound)resumeAudio();adBusy=false;if(result&&result.reward){onReward();save();updateUI();toast('🎁 Награда получена!');}else toast('Просмотр не завершён');if(wasPlaying&&!ended&&!levelDone){paused=false;playing=true;last=performance.now();requestAnimationFrame(step);}refreshRewardButtons();return !!(result&&result.reward);}catch(e){console.warn('Rewarded:',e);adBusy=false;if(!ended&&!levelDone){paused=false;playing=true;resumeAudio();last=performance.now();requestAnimationFrame(step);}refreshRewardButtons();return false;}}
 async function refreshRewardButtons(){if(!sdk?.ads?.rewarded){['reviveBtn','doubleBtn','boostBtn','levelDoubleBtn'].forEach(id=>$(id).disabled=true);return;}let can=false;try{can=await sdk.ads.rewarded.canShow();}catch(e){}['reviveBtn','doubleBtn','boostBtn','levelDoubleBtn'].forEach(id=>$(id).disabled=!can);}
@@ -127,7 +141,7 @@ function renderShop(){const list=$('shopList');list.innerHTML='';const rows=[['i
  let ad=document.createElement('div');ad.className='shopItem';ad.innerHTML='<div><b>🎁 Сюрприз-скин</b><small>Открой образ за просмотр рекламы</small></div>';let b=document.createElement('button');b.className='action gold';b.textContent='Смотреть';b.onclick=()=>showRewardedAd(()=>{if(!data.skins.includes('night'))data.skins.push('night');data.skin='night';renderShop();});ad.append(b);list.append(ad);refreshRewardButtons();}
 function move(n){lane=Math.max(0,Math.min(3,n));updateUI();sound('move');}
 document.querySelectorAll('.laneBtn').forEach(b=>b.addEventListener('pointerdown',e=>{e.preventDefault();move(+b.dataset.lane);}));
-$('pauseBtn').onclick=()=>setPaused(true);$('resumeBtn').onclick=()=>setPaused(false);$('pauseShopBtn').onclick=()=>openShop();$('shopBtn').onclick=()=>openShop();$('closeShopBtn').onclick=()=>{$('shopOverlay').classList.add('hidden');if(paused&& !ended&&!levelDone)setPaused(false);};
+$('pauseBtn').onclick=()=>setPaused(!paused);$('resumeBtn').onclick=()=>setPaused(false);$('pauseShopBtn').onclick=()=>openShop();$('shopBtn').onclick=()=>openShop();$('closeShopBtn').onclick=()=>{$('shopOverlay').classList.add('hidden');if(paused&& !ended&&!levelDone)setPaused(false);};
 $('overShopBtn').onclick=()=>openShop();$('restartBtn').onclick=()=>startRound();$('nextLevelBtn').onclick=nextLevel;
 function openShop(){renderShop();$('shopOverlay').classList.remove('hidden');}
 $('reviveBtn').onclick=()=>showRewardedAd(()=>{ended=false;lives=2;items=items.filter(i=>i.y<H*.7);$('overOverlay').classList.add('hidden');playing=true;paused=false;last=performance.now();requestAnimationFrame(step);toast('❤️ Котик вернулся!');});
@@ -137,7 +151,7 @@ $('boostBtn').onclick=async()=>{if(Date.now()<boostUntil){toast('Ускорен�
 $('soundBtn').onclick=()=>{data.sound=!data.sound;if(data.sound)resumeAudio();else pauseAudio();save();updateUI();};
 window.addEventListener('keydown',e=>{if(e.key==='ArrowLeft'||e.key==='a'||e.key==='A')move(lane-1);if(e.key==='ArrowRight'||e.key==='d'||e.key==='D')move(lane+1);if(e.key===' '){e.preventDefault();setPaused(!paused);}});
 let swipeX=null;canvas.addEventListener('pointerdown',e=>{swipeX=e.clientX;});canvas.addEventListener('pointerup',e=>{if(swipeX===null)return;let dx=e.clientX-swipeX;if(Math.abs(dx)>18)move(lane+(dx>0?1:-1));else{let r=canvas.getBoundingClientRect();move(Math.floor((e.clientX-r.left)/r.width*4));}swipeX=null;});
-document.addEventListener('visibilitychange',()=>{if(document.hidden){if(playing&&!ended&&!levelDone){paused=true;playing=false;}pauseAudio();}else{if(!ended&&!levelDone&&paused){$('pauseOverlay').classList.remove('hidden');}if(data.sound)resumeAudio();}});
+document.addEventListener('visibilitychange',()=>{if(document.hidden){if(playing&&!ended&&!levelDone){paused=true;playing=false;$('pauseBtn').textContent='▶ Продолжить';}pauseAudio();}else{if(!ended&&!levelDone&&paused){$('pauseOverlay').classList.remove('hidden');$('pauseBtn').textContent='▶ Продолжить';}if(data.sound)resumeAudio();}});
 async function init(){load();try{if(window.PkbSDK&&typeof PkbSDK.init==='function'){sdk=await PkbSDK.init();mergeCloud();}}catch(e){console.warn('SDK недоступен, локальное сохранение:',e);}
  // прелоадер — только на мобильных и только до gameStarted
  try{const mobile=/Android|iPhone|iPad|iPod/i.test(navigator.userAgent);if(mobile&&sdk?.ads?.preloader?.isSupported&&await sdk.ads.preloader.canShow()){await sdk.ads.preloader.show();}}catch(e){console.info('Preloader пропущен:',e);}
